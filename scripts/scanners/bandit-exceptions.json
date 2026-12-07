@@ -7,7 +7,7 @@
   },
   {
     "file": "scripts/environment.test.py",
-    "line": 313,
+    "line": 282,
     "check_id": "B603",
     "rationale": "Test-only harness executes a fixed Bash path and argument array with shell disabled."
   }

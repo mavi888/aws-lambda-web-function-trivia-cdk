@@ -1,5 +1,5 @@
 {
-  "name": "serverlessq-live-trivia",
+  "name": "aws-lambda-web-function-trivia-cdk",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -21,9 +21,9 @@
     "test:watch": "npm run check:node && vitest",
     "test:integration": "npm run check:node && vitest run --project integration",
     "test:all": "npm run check:node && vitest run",
-    "test:scripts": "npm run check:node && node --test scripts/*.test.mjs && python3 scripts/environment.test.py && bash scripts/deploy-multiregion.test.sh && bash scripts/per-region-ddb.test.sh && bash infra/terraform/tests/no-legacy-active-tf.test.sh",
+    "test:scripts": "npm run check:node && node --test scripts/*.test.mjs && python3 scripts/environment.test.py && bash scripts/per-region-ddb.test.sh",
     "lint": "npm run check:node && eslint .",
-    "check:terraform": "node scripts/check-terraform.mjs",
+    "check:cdk": "tsc -p infra/cdk && vitest run --project unit infra/cdk",
     "scan:local": "node scripts/run-publication-scans.mjs local --offline",
     "format": "prettier --write .",
     "seed": "node scripts/seed.ts"
@@ -31,9 +31,12 @@
   "devDependencies": {
     "@eslint/js": "^9.17.0",
     "@types/node": "^24.0.0",
+    "aws-cdk": "2.1149.0",
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "10.8.1",
     "eslint": "^9.17.0",
-    "js-yaml": "4.3.2",
     "fast-check": "^3.23.0",
+    "js-yaml": "4.3.2",
     "prettier": "^3.4.0",
     "typescript": "^5.7.0",
     "typescript-eslint": "^8.73.0",

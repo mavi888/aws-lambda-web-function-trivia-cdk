@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -58,6 +58,41 @@ export async function trackedSnapshot(root, directory) {
   return { directory, files };
 }
 
+/**
+ * Synthesize the CDK app from the tracked snapshot into `outdir`, for Checkov.
+ * The snapshot has no node_modules, so the checkout's installed dependencies
+ * (`npm ci`) are linked in for the synthesis and removed again afterwards so no
+ * other scanner sees them. Synthesis runs with the scanner environment: no AWS
+ * credentials, a placeholder account, and the default environment's settings.
+ */
+export async function synthesizeTemplate(root, directory, outdir, environment) {
+  const modules = join(root, 'node_modules');
+  try {
+    await access(join(modules, 'aws-cdk-lib', 'package.json'));
+  } catch {
+    throw new Error('CDK synthesis requires installed dependencies; run npm ci first');
+  }
+  const link = join(directory, 'node_modules');
+  await symlink(modules, link, 'dir');
+  try {
+    const result = command(process.execPath, ['bin/app.ts'], {
+      cwd: join(directory, 'infra/cdk'),
+      env: {
+        ...environment,
+        CDK_OUTDIR: outdir,
+        CDK_DEFAULT_ACCOUNT: '123456789012',
+        CDK_DEFAULT_REGION: 'us-east-1',
+        TRIVIA_CODE_PLACEHOLDER: '1',
+      },
+    });
+    if (result.status !== 0) throw new Error(`CDK synthesis failed: ${result.stderr}`);
+  } finally {
+    await rm(link, { force: true });
+  }
+  const template = join(outdir, 'serverlessq.template.json');
+  await access(template);
+  return template;
+}
 function requireInputs(files, expression, label) {
   const inputs = files.filter((file) => expression.test(file));
   if (!inputs.length) throw new Error(`Empty ${label} scan input set`);
@@ -190,17 +225,19 @@ async function run(root, mode, tools, online) {
           report,
         ];
       } else if (tool === 'checkov') {
-        requireInputs(files, /^infra\/terraform\/.+\.tf$/, 'Terraform');
+        requireInputs(files, /^infra\/cdk\/(?:bin|lib)\/.+\.ts$/, 'CDK');
         exceptions = JSON.parse(
           await readFile(join(directory, 'scripts/scanners/checkov-exceptions.json'), 'utf8'),
         );
         if (!Array.isArray(exceptions)) throw new Error('Invalid Checkov exception manifest');
         validateCheckovExceptionPolicy(exceptions);
+        cwd = join(workspace, 'cdk.out');
+        await synthesizeTemplate(root, directory, cwd, environment);
         args = [
-          '--directory',
-          'infra/terraform',
+          '--file',
+          'serverlessq.template.json',
           '--framework',
-          'terraform',
+          'cloudformation',
           '--download-external-modules',
           'false',
           '--skip-download',

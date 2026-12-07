@@ -13,11 +13,16 @@ trivia_select_environment() {
     fi
   fi
 
-  # An explicit process-local workspace also lets two terminals work on
-  # different environments without changing Terraform's shared workspace file.
-  export TF_WORKSPACE="${trivia_name:-default}"
-  TRIVIA_TF_DIR="$trivia_root/infra/terraform"
+  # The environment name selects both the CloudFormation stack and the CDK
+  # app's resource names, so two terminals can work on different environments.
+  TRIVIA_CDK_DIR="$trivia_root/infra/cdk"
   TRIVIA_RESOURCE_PREFIX="serverlessq${trivia_name:+-$trivia_name}"
+  TRIVIA_STACK_NAME="$TRIVIA_RESOURCE_PREFIX"
+  # The Web Functions and their multi-region endpoints live in separate stacks
+  # so they can be deployed and removed independently of the supporting stack.
+  TRIVIA_FUNCTIONS_STACK_NAME="$TRIVIA_RESOURCE_PREFIX-functions"
+  TRIVIA_MULTI_STACK_NAME="$TRIVIA_RESOURCE_PREFIX-multi"
+  TRIVIA_INFRA_OUTPUTS="$trivia_root/scripts/infra-outputs.sh"
 }
 
 trivia_output() {
@@ -29,7 +34,7 @@ trivia_load_outputs() {
   local trivia_state_name
   trivia_state_name="$(trivia_output "$trivia_outputs" environment_name)" || return 1
   if [[ "$trivia_state_name" != "${TRIVIA_ENV_NAME:-}" ]]; then
-    echo "✗ Terraform outputs do not match TRIVIA_ENV_NAME=${TRIVIA_ENV_NAME:-<unset>}. Run scripts/terraform.sh apply for this environment first." >&2
+    echo "✗ Stack outputs do not match TRIVIA_ENV_NAME=${TRIVIA_ENV_NAME:-<unset>}. Run scripts/cdk.sh deploy for this environment first." >&2
     return 1
   fi
   TRIVIA_API_NAME="$(trivia_output "$trivia_outputs" api_function_name)"
@@ -37,11 +42,11 @@ trivia_load_outputs() {
   TRIVIA_TABLE_PREFIX="$(trivia_output "$trivia_outputs" table_prefix)"
   if [[ -n "${TRIVIA_ENV_NAME:-}" ]]; then
     [[ -n "$TRIVIA_API_NAME" && -n "$TRIVIA_WEB_NAME" && -n "$TRIVIA_TABLE_PREFIX" ]] || {
-      echo "✗ Terraform naming outputs are missing. Run scripts/terraform.sh apply first." >&2
+      echo "✗ Stack naming outputs are missing. Run scripts/cdk.sh deploy first." >&2
       return 1
     }
   else
-    # Old default-workspace state predates these outputs. Infer its table
+    # The default environment omits table_prefix when it is empty. Infer its table
     # prefix from the existing table names without requiring an infrastructure
     # apply just to deploy a function.
     TRIVIA_API_NAME="${TRIVIA_API_NAME:-serverlessq-api}"
@@ -51,7 +56,7 @@ trivia_load_outputs() {
     fi
   fi
   if [[ -n "${TABLE_PREFIX+x}" && "$TABLE_PREFIX" != "$TRIVIA_TABLE_PREFIX" ]]; then
-    echo "✗ TABLE_PREFIX differs from the selected Terraform environment. Unset TABLE_PREFIX and retry." >&2
+    echo "✗ TABLE_PREFIX differs from the selected environment. Unset TABLE_PREFIX and retry." >&2
     return 1
   fi
   TABLE_PREFIX="$TRIVIA_TABLE_PREFIX"
@@ -61,7 +66,7 @@ trivia_check_function() {
   local trivia_function="$1"
   local trivia_base="$2"
   if [[ "$trivia_function" != "$trivia_base" ]]; then
-    echo "✗ Function '$trivia_function' does not match the selected Terraform environment. Unset API_FUNCTION and WEB_FUNCTION and retry." >&2
+    echo "✗ Function '$trivia_function' does not match the selected environment. Unset API_FUNCTION and WEB_FUNCTION and retry." >&2
     return 1
   fi
 }
@@ -73,7 +78,7 @@ trivia_check_account() {
   local trivia_caller
   trivia_caller="$(aws sts get-caller-identity --query Account --output text)" || return 1
   if [[ "$trivia_account" != "$trivia_caller" ]]; then
-    echo "✗ AWS credentials are for account $trivia_caller, but this Terraform environment belongs to $trivia_account. Set AWS_PROFILE to the matching profile." >&2
+    echo "✗ AWS credentials are for account $trivia_caller, but this environment belongs to $trivia_account. Set AWS_PROFILE to the matching profile." >&2
     return 1
   fi
 }

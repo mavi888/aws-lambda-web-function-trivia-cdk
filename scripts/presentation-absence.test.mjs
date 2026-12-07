@@ -21,26 +21,24 @@ test('presentation and rehearsal subsystems are absent from the release', () => 
     'scripts/demo-reset.sh',
     'scripts/build-code.sh',
     'scripts/package.sh',
-    'infra/terraform/live.tfvars.example',
-    'infra/terraform/observability.tf',
-    'infra/terraform/observability-migrations.tf',
-    'infra/terraform/cloudwatch.tf.disabled',
-    'infra/terraform/tests/observability.tftest.hcl',
-    'infra/terraform/tests/stage-dashboard.tftest.hcl.disabled',
+    'infra/terraform',
   ]) {
     assert.equal(existsSync(resolve(root, path)), false, `${path} must be removed`);
   }
 });
 
-test('supported scripts and Terraform expose only generic application deployment', async () => {
-  const terraform = await readdir(resolve(root, 'infra/terraform'));
+test('supported scripts and infrastructure expose only generic application deployment', async () => {
+  const cdk = (dir) => readdir(resolve(root, dir)).then((files) => files.map((file) => `${dir}/${file}`));
   const paths = [
     'scripts/environment.sh',
     'scripts/deploy.sh',
     'scripts/teardown.sh',
     'scripts/per-region-ddb.sh',
-    'infra/terraform/terraform.tfvars.example',
-    ...terraform.filter((path) => path.endsWith('.tf')).map((path) => `infra/terraform/${path}`),
+    'scripts/cdk.sh',
+    'scripts/package-functions.sh',
+    'scripts/infra-outputs.sh',
+    ...(await cdk('infra/cdk/bin')),
+    ...(await cdk('infra/cdk/lib')),
   ];
   for (const path of paths) {
     const source = await read(path);

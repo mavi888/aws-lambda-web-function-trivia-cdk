@@ -7,57 +7,40 @@ const APPROVED_BANDIT_EXCEPTIONS = [
   },
   {
     file: 'scripts/environment.test.py',
-    line: 313,
+    line: 282,
     check_id: 'B603',
     rationale: 'Test-only harness executes a fixed Bash path and argument array with shell disabled.',
   },
 ];
 
+// Checkov scans the CloudFormation template synthesized from infra/cdk. Each
+// skip is declared as resource metadata in infra/cdk/lib/trivia-stack.ts and is
+// keyed by the resource's CDK logical ID, which is stable for a given construct
+// path. Renaming a construct changes the ID and must be reviewed here.
+const CHECKOV_TEMPLATE = 'serverlessq.template.json';
 export const APPROVED_CHECKOV_EXCEPTIONS = [
   {
     check_id: 'CKV_AWS_18',
-    resource: 'aws_s3_bucket.code',
-    file: 's3.tf',
+    resource: 'AWS::S3::Bucket.CodeBucketFF4C7AD6',
+    file: CHECKOV_TEMPLATE,
     rationale:
       'Private rebuildable deployment ZIPs; S3 server access logging is not provisioned.',
   },
-  {
-    check_id: 'CKV_AWS_144',
-    resource: 'aws_s3_bucket.code',
-    file: 's3.tf',
-    rationale:
-      'Rebuildable deployment ZIPs in one private region do not require cross-region replication.',
-  },
-  {
-    check_id: 'CKV2_AWS_62',
-    resource: 'aws_s3_bucket.code',
-    file: 's3.tf',
-    rationale:
-      'No application consumer depends on deployment-artifact upload event notifications.',
-  },
-  {
-    check_id: 'CKV_AWS_145',
-    resource: 'aws_s3_bucket.code',
-    file: 's3.tf',
-    rationale:
-      'Rebuildable ZIPs use S3-managed default encryption; this artifact bucket does not require KMS-by-default.',
-  },
   ...[
-    'question_sets',
-    'questions',
-    'games',
-    'participants',
-    'answers',
-    'scores',
-  ].map((resource) => ({
+    'QuestionSets16C0D06B',
+    'Questions00801713',
+    'Games1C5D5B9B',
+    'Participants434C189E',
+    'Answers9615456C',
+    'Scores40F397BD',
+  ].map((logicalId) => ({
     check_id: 'CKV_AWS_119',
-    resource: `aws_dynamodb_table.${resource}`,
-    file: 'dynamodb.tf',
+    resource: `AWS::DynamoDB::Table.${logicalId}`,
+    file: CHECKOV_TEMPLATE,
     rationale:
       'Educational trivia sample retains DynamoDB AWS-owned encryption; customer-managed key control and auditing are outside its scope.',
   })),
 ];
-
 function canonical(value) {
   return JSON.stringify(
     [...value]
