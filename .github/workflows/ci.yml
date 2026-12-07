@@ -34,7 +34,7 @@ jobs:
           npm test
           npm run test:scripts
 
-  terraform:
+  cdk:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -49,11 +49,9 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
-        with:
-          terraform_version: '1.16.3'
-          terraform_wrapper: false
-      - run: npm run check:terraform
+      - run: |
+          npm ci
+          npm run check:cdk
 
   scanners:
     runs-on: ubuntu-24.04
@@ -74,6 +72,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
+      - name: Install dependencies for CDK synthesis
+        run: npm ci
       - name: Install isolated, pinned scanners
         run: node scripts/install-scanners.mjs --destination "$RUNNER_TEMP/publication-tools"
       - name: Scan source, publication history, and documentation

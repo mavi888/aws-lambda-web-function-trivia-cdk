@@ -6,7 +6,7 @@
  * DDB_REGION falls back to your own AWS region; set it explicitly when that is
  * not the region the tables live in.
  *
- * Requires AWS credentials and existing DynamoDB tables (terraform apply).
+ * Requires AWS credentials and existing DynamoDB tables (scripts/cdk.sh deploy).
  * Idempotent by question text — re-running skips existing questions and moves
  * older unassigned questions into the sample set.
  */

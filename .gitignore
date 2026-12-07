@@ -10,18 +10,8 @@ build/
 function.zip
 *.zip
 
-# Terraform
-.terraform/
-*.tfstate
-*.tfstate.*
-*.tfvars
-!*.tfvars.example
-crash.log
-# Saved plans embed resolved variable values, so committing one would leak any
-# sensitive value passed through a variable. They are also
-# stale the moment the state moves.
-tfplan
-*.tfplan
+# AWS CDK synthesis output
+cdk.out/
 
 # Env / secrets
 .env
@@ -46,3 +36,8 @@ __pycache__/
 # Local agent permissions and working plans; shared skills remain versioned.
 /.kiro/agents/
 /docs/superpowers/
+package-lock.json
+
+# Agent/workflow task artifacts
+.agents/
+package-lock.json

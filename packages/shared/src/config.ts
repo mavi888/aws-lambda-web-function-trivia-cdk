@@ -40,7 +40,7 @@ export const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION;
  *
  * The tables are regional, not Global Tables, so they exist in exactly one
  * region and a sandbox serving from anywhere else must still address that one.
- * `DDB_REGION` is set at deploy time from the Terraform table region, which is
+ * `DDB_REGION` is set at deploy time from the stack's table region, which is
  * the only thing that actually knows where they live; falling back to the
  * sandbox's own region keeps `make run-api` and the seed script working locally,
  * where the two are the same.

@@ -11,7 +11,7 @@
 #   scripts/per-region-ddb.sh
 #
 # Overrides:
-#   PER_REGION_FUNCTION       Function to test (default: Terraform API name)
+#   PER_REGION_FUNCTION       Function to test (default: stack API name)
 #   PER_REGION_REMOTE_REGION  Remote serving region (default: first configured
 #                             additional region, then us-west-2)
 #   PER_REGION_ENDPOINT_NAME  Temporary endpoint name
@@ -29,29 +29,31 @@ die() {
   exit 1
 }
 
-for command_name in aws curl jq terraform; do
+for command_name in aws curl jq; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required"
 done
 
-TF_OUT="$(terraform -chdir="$TRIVIA_TF_DIR" output -json)" ||
-  die "terraform output failed — has the selected environment been applied?"
-trivia_load_outputs "$TF_OUT"
+INFRA_OUT="$("$TRIVIA_INFRA_OUTPUTS")" ||
+  die "Reading stack outputs failed"
+[[ "$INFRA_OUT" != "{}" ]] ||
+  die "Stack '$TRIVIA_STACK_NAME' has no outputs — has the selected environment been deployed?"
+trivia_load_outputs "$INFRA_OUT"
 
-HOME_REGION="$(jq -r '.primary_region.value // empty' <<<"$TF_OUT")"
-DDB_REGION="$(jq -r '.ddb_region.value // empty' <<<"$TF_OUT")"
+HOME_REGION="$(jq -r '.primary_region.value // empty' <<<"$INFRA_OUT")"
+DDB_REGION="$(jq -r '.ddb_region.value // empty' <<<"$INFRA_OUT")"
 API_NAME="$TRIVIA_API_NAME"
 REMOTE_REGION="${PER_REGION_REMOTE_REGION:-$(
   jq -r --arg home "$HOME_REGION" \
-    '[.regions.value[]? | select(. != $home)][0] // empty' <<<"$TF_OUT"
+    '[.regions.value[]? | select(. != $home)][0] // empty' <<<"$INFRA_OUT"
 )}"
 FUNCTION_NAME="${PER_REGION_FUNCTION:-$API_NAME}"
 ENDPOINT_NAME="${PER_REGION_ENDPOINT_NAME:-ddb-per-region-test}"
 KEEP_ENDPOINT="${KEEP_PER_REGION_ENDPOINT:-0}"
 
 [[ -n "$HOME_REGION" && -n "$DDB_REGION" && -n "$API_NAME" ]] ||
-  die "primary_region, ddb_region, or api_function_name is missing from Terraform outputs"
+  die "primary_region, ddb_region, or api_function_name is missing from stack outputs"
 [[ -n "$REMOTE_REGION" ]] ||
-  die "configure a second Terraform region or set PER_REGION_REMOTE_REGION"
+  die "configure REPLICA_REGIONS or set PER_REGION_REMOTE_REGION"
 trivia_check_function "$FUNCTION_NAME" "$TRIVIA_API_NAME"
 [[ "$REMOTE_REGION" != "$HOME_REGION" ]] ||
   die "remote region must differ from the home region ($HOME_REGION)"

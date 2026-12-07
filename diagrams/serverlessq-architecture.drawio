@@ -44,7 +44,7 @@
         <mxCell id="cloud-title" value="AWS Cloud" style="text;html=1;whiteSpace=wrap;overflow=hidden;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=40;fontColor=#f0f0f0;fontStyle=1;spacing=0;fillColor=none;strokeColor=none;" parent="1" vertex="1">
           <mxGeometry x="710" y="36.348314606741575" width="450" height="59.943820224719104" as="geometry" />
         </mxCell>
-        <UserObject label="" data-source="infra/terraform/s3.tf;scripts/deploy.sh" data-model-id="s3" id="s3">
+        <UserObject label="" data-source="infra/cdk/lib/trivia-stack.ts;scripts/deploy.sh" data-model-id="s3" id="s3">
           <mxCell style="rounded=1;absoluteArcSize=1;arcSize=32;whiteSpace=wrap;html=1;container=1;collapsible=0;pointerEvents=0;fillColor=#004870;strokeColor=#33b6ff;strokeWidth=2;fontColor=#f0f0f0;fontFamily=Helvetica;fontSize=44;" parent="1" vertex="1">
             <mxGeometry x="1450" y="63.59550561797753" width="340" height="294.2696629213483" as="geometry" />
           </mxCell>
@@ -58,7 +58,7 @@
         <mxCell id="s3-description" value="Code revisions" style="text;html=1;whiteSpace=wrap;overflow=hidden;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=40;fontColor=#f0f0f0;fontStyle=0;spacing=0;fillColor=none;strokeColor=none;" parent="1" vertex="1">
           <mxGeometry x="1458" y="301.19101123595505" width="324" height="54.49438202247191" as="geometry" />
         </mxCell>
-        <UserObject label="" data-source="infra/terraform/dynamodb.tf;packages/shared/src/repositories/ddb.ts" data-model-id="dynamodb" id="dynamodb">
+        <UserObject label="" data-source="infra/cdk/lib/trivia-stack.ts;packages/shared/src/repositories/ddb.ts" data-model-id="dynamodb" id="dynamodb">
           <mxCell style="rounded=1;absoluteArcSize=1;arcSize=32;whiteSpace=wrap;html=1;container=1;collapsible=0;pointerEvents=0;fillColor=#004870;strokeColor=#33b6ff;strokeWidth=2;fontColor=#f0f0f0;fontFamily=Helvetica;fontSize=44;" parent="1" vertex="1">
             <mxGeometry x="1450" y="412.35955056179773" width="340" height="272.4719101123595" as="geometry" />
           </mxCell>
@@ -72,7 +72,7 @@
         <mxCell id="dynamodb-description" value="6 regional tables" style="text;html=1;whiteSpace=wrap;overflow=hidden;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=40;fontColor=#f0f0f0;fontStyle=0;spacing=0;fillColor=none;strokeColor=none;" parent="1" vertex="1">
           <mxGeometry x="1458" y="628.15730337078651" width="324" height="54.49438202247191" as="geometry" />
         </mxCell>
-        <UserObject label="" data-source="infra/terraform/cognito.tf;packages/api/src/auth/adminJwt.ts" data-model-id="cognito" id="cognito">
+        <UserObject label="" data-source="infra/cdk/lib/trivia-stack.ts;packages/api/src/auth/adminJwt.ts" data-model-id="cognito" id="cognito">
           <mxCell style="rounded=1;absoluteArcSize=1;arcSize=32;whiteSpace=wrap;html=1;container=1;collapsible=0;pointerEvents=0;fillColor=#004870;strokeColor=#33b6ff;strokeWidth=2;fontColor=#f0f0f0;fontFamily=Helvetica;fontSize=44;" parent="1" vertex="1">
             <mxGeometry x="760" y="770.0002247191011" width="510" height="196.17977528089887" as="geometry" />
           </mxCell>
@@ -86,7 +86,7 @@
         <mxCell id="cognito-description" value="Admin identities" style="text;html=1;whiteSpace=wrap;overflow=hidden;align=left;verticalAlign=middle;fontFamily=Helvetica;fontSize=40;fontColor=#f0f0f0;fontStyle=0;spacing=0;fillColor=none;strokeColor=none;" parent="1" vertex="1">
           <mxGeometry x="898" y="900.7867415730337" width="352" height="52.31460674157303" as="geometry" />
         </mxCell>
-        <UserObject label="" data-source="packages/api/src/metrics.ts;infra/terraform/iam.tf" data-model-id="cloudwatch" id="cloudwatch">
+        <UserObject label="" data-source="packages/api/src/metrics.ts;infra/cdk/lib/trivia-stack.ts" data-model-id="cloudwatch" id="cloudwatch">
           <mxCell style="rounded=1;absoluteArcSize=1;arcSize=32;whiteSpace=wrap;html=1;container=1;collapsible=0;pointerEvents=0;fillColor=#004870;strokeColor=#33b6ff;strokeWidth=2;fontColor=#f0f0f0;fontFamily=Helvetica;fontSize=44;" parent="1" vertex="1">
             <mxGeometry x="1370" y="770.0002247191011" width="420" height="196.17977528089887" as="geometry" />
           </mxCell>

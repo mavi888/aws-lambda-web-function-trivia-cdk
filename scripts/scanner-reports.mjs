@@ -133,7 +133,10 @@ export function validateReport(
   }
   requireCondition(tool === 'checkov', `Unknown scanner report: ${tool}`);
   validateCheckovExceptionPolicy(exceptions);
-  requireCondition(report.check_type === 'terraform', 'Invalid Checkov report: expected Terraform');
+  requireCondition(
+    report.check_type === 'cloudformation',
+    'Invalid Checkov report: expected CloudFormation',
+  );
   const { results, summary } = report;
   requireCondition(results && summary, 'Invalid Checkov report: missing results/summary');
   for (const [field, count] of [

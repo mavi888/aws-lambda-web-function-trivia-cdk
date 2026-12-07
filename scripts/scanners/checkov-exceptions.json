@@ -1,62 +1,44 @@
 [
   {
     "check_id": "CKV_AWS_18",
-    "resource": "aws_s3_bucket.code",
-    "file": "s3.tf",
+    "resource": "AWS::S3::Bucket.CodeBucketFF4C7AD6",
+    "file": "serverlessq.template.json",
     "rationale": "Private rebuildable deployment ZIPs; S3 server access logging is not provisioned."
   },
   {
-    "check_id": "CKV_AWS_144",
-    "resource": "aws_s3_bucket.code",
-    "file": "s3.tf",
-    "rationale": "Rebuildable deployment ZIPs in one private region do not require cross-region replication."
-  },
-  {
-    "check_id": "CKV2_AWS_62",
-    "resource": "aws_s3_bucket.code",
-    "file": "s3.tf",
-    "rationale": "No application consumer depends on deployment-artifact upload event notifications."
-  },
-  {
-    "check_id": "CKV_AWS_145",
-    "resource": "aws_s3_bucket.code",
-    "file": "s3.tf",
-    "rationale": "Rebuildable ZIPs use S3-managed default encryption; this artifact bucket does not require KMS-by-default."
-  },
-  {
     "check_id": "CKV_AWS_119",
-    "resource": "aws_dynamodb_table.question_sets",
-    "file": "dynamodb.tf",
+    "resource": "AWS::DynamoDB::Table.QuestionSets16C0D06B",
+    "file": "serverlessq.template.json",
     "rationale": "Educational trivia sample retains DynamoDB AWS-owned encryption; customer-managed key control and auditing are outside its scope."
   },
   {
     "check_id": "CKV_AWS_119",
-    "resource": "aws_dynamodb_table.questions",
-    "file": "dynamodb.tf",
+    "resource": "AWS::DynamoDB::Table.Questions00801713",
+    "file": "serverlessq.template.json",
     "rationale": "Educational trivia sample retains DynamoDB AWS-owned encryption; customer-managed key control and auditing are outside its scope."
   },
   {
     "check_id": "CKV_AWS_119",
-    "resource": "aws_dynamodb_table.games",
-    "file": "dynamodb.tf",
+    "resource": "AWS::DynamoDB::Table.Games1C5D5B9B",
+    "file": "serverlessq.template.json",
     "rationale": "Educational trivia sample retains DynamoDB AWS-owned encryption; customer-managed key control and auditing are outside its scope."
   },
   {
     "check_id": "CKV_AWS_119",
-    "resource": "aws_dynamodb_table.participants",
-    "file": "dynamodb.tf",
+    "resource": "AWS::DynamoDB::Table.Participants434C189E",
+    "file": "serverlessq.template.json",
     "rationale": "Educational trivia sample retains DynamoDB AWS-owned encryption; customer-managed key control and auditing are outside its scope."
   },
   {
     "check_id": "CKV_AWS_119",
-    "resource": "aws_dynamodb_table.answers",
-    "file": "dynamodb.tf",
+    "resource": "AWS::DynamoDB::Table.Answers9615456C",
+    "file": "serverlessq.template.json",
     "rationale": "Educational trivia sample retains DynamoDB AWS-owned encryption; customer-managed key control and auditing are outside its scope."
   },
   {
     "check_id": "CKV_AWS_119",
-    "resource": "aws_dynamodb_table.scores",
-    "file": "dynamodb.tf",
+    "resource": "AWS::DynamoDB::Table.Scores40F397BD",
+    "file": "serverlessq.template.json",
     "rationale": "Educational trivia sample retains DynamoDB AWS-owned encryption; customer-managed key control and auditing are outside its scope."
   }
 ]

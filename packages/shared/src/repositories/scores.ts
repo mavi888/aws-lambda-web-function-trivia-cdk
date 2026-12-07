@@ -135,7 +135,7 @@ export function toLeaderboardEntry(row: Score): LeaderboardEntry {
  * (PK gameId, SK cumulativePoints desc), over-fetches a buffer, then applies
  * `compareScoreRows` for a deterministic tie-break.
  *
- * The GSI must project `lastCorrectAt` (see infra/terraform/dynamodb.tf) or the
+ * The GSI must project `lastCorrectAt` (see infra/cdk/lib/trivia-stack.ts) or the
  * tie-break silently loses its speed component — the rows come back from the
  * index, not the table, so an unprojected attribute simply arrives `undefined`.
  */

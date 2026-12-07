@@ -18,8 +18,13 @@ export default defineConfig({
         },
         test: {
           name: 'unit',
-          include: ['packages/**/*.test.ts'],
-          exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
+          include: ['packages/**/*.test.ts', 'infra/cdk/test/**/*.test.ts'],
+          exclude: [
+            '**/node_modules/**',
+            '**/dist/**',
+            '**/cdk.out/**',
+            '**/*.integration.test.ts',
+          ],
         },
       },
       {

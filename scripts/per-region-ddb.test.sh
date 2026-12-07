@@ -9,9 +9,8 @@ mkdir -p "$TMP_DIR/bin"
 export TEST_AWS_LOG="$TMP_DIR/aws.log"
 export TEST_ENDPOINT_CREATED="$TMP_DIR/endpoint-created"
 
-cat >"$TMP_DIR/bin/terraform" <<'FAKE_TERRAFORM'
-#!/usr/bin/env bash
-cat <<'JSON'
+export TEST_OUTPUTS_FIXTURE="$TMP_DIR/outputs.json"
+cat >"$TEST_OUTPUTS_FIXTURE" <<'JSON'
 {
   "primary_region": {"value": "us-east-1"},
   "ddb_region": {"value": "us-east-1"},
@@ -19,12 +18,18 @@ cat <<'JSON'
   "api_function_name": {"value": "serverlessq-api"}
 }
 JSON
-FAKE_TERRAFORM
 
 cat >"$TMP_DIR/bin/aws" <<'FAKE_AWS'
 #!/usr/bin/env bash
 printf '%q ' "$@" >>"$TEST_AWS_LOG"
 printf '\n' >>"$TEST_AWS_LOG"
+if [[ "$1 $2" == "cloudformation describe-stacks" ]]; then
+  # Reshape the fixture (scripts/infra-outputs.sh shape) into CloudFormation describe-stacks output.
+  jq 'def pascal: split("_") | map((.[0:1] | ascii_upcase) + .[1:]) | join("");
+{Stacks: [{Outputs: (to_entries | map({OutputKey: (.key | pascal),
+  OutputValue: (.value.value | if type == "string" then . else tojson end)}))}]}' "$TEST_OUTPUTS_FIXTURE"
+  exit 0
+fi
 
 if [[ "$1 $2" == "sts get-caller-identity" ]]; then
   printf '123456789012\n'
@@ -109,7 +114,7 @@ case "$url" in
 esac
 FAKE_CURL
 
-chmod +x "$TMP_DIR/bin/terraform" "$TMP_DIR/bin/aws" "$TMP_DIR/bin/curl"
+chmod +x "$TMP_DIR/bin/aws" "$TMP_DIR/bin/curl"
 
 OUTPUT="$(
   PATH="$TMP_DIR/bin:$PATH" \

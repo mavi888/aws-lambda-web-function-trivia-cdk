@@ -32,7 +32,7 @@ test('scanner reports reject status failures, findings, parser errors, and empty
     skipped_rules: [],
   };
   const checkov = {
-    check_type: 'terraform',
+    check_type: 'cloudformation',
     results: { passed_checks: [{}], failed_checks: [], skipped_checks: [], parsing_errors: [] },
     summary: { resource_count: 1, passed: 1, failed: 0, skipped: 0, parsing_errors: 0 },
   };
@@ -60,7 +60,7 @@ test('scanner reports reject status failures, findings, parser errors, and empty
   for (const patch of [
     { summary: { ...checkov.summary, resource_count: 0 } },
     { summary: { ...checkov.summary, parsing_errors: 1 } },
-    { results: { ...checkov.results, parsing_errors: ['broken.tf'] } },
+    { results: { ...checkov.results, parsing_errors: ['broken.template.json'] } },
     { results: { ...checkov.results, failed_checks: [{ check_id: 'CKV_AWS_18' }] } },
   ])
     assert.throws(() => validate('checkov', { ...checkov, ...patch }, 0, []));
@@ -239,65 +239,6 @@ test('scanner environments discard inherited credentials and disable AWS configu
   }
 });
 
-test('Terraform wrapper runs only locked initialization, validation, and the three mock suites', async () => {
-  const fixture = await mkdtemp(join(tmpdir(), 'publication-terraform-test-'));
-  try {
-    const log = join(fixture, 'calls.jsonl');
-    await writeFile(
-      join(fixture, 'terraform'),
-      `#!${process.execPath}
-import { appendFileSync } from 'node:fs';
-appendFileSync(${JSON.stringify(log)}, JSON.stringify({
-  args: process.argv.slice(2), workspace: process.env.TF_WORKSPACE,
-  metadata: process.env.AWS_EC2_METADATA_DISABLED,
-  config: process.env.AWS_CONFIG_FILE,
-  credentialsFile: process.env.AWS_SHARED_CREDENTIALS_FILE,
-  inheritedCredential: process.env.AWS_ACCESS_KEY_ID !== undefined,
-}) + '\\n');
-if (process.argv[2] === 'version') console.log('{"terraform_version":"1.16.3"}');
-`,
-      { mode: 0o755 },
-    );
-    const result = spawnSync(process.execPath, [join(root, 'scripts/check-terraform.mjs')], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${fixture}:${process.env.PATH}`,
-        AWS_ACCESS_KEY_ID: 'synthetic-test-value',
-      },
-    });
-    assert.equal(result.status, 0, result.stderr);
-    const calls = (await readFile(log, 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
-    assert.deepEqual(
-      calls.map((call) => call.args),
-      [
-        ['version', '-json'],
-        ['-chdir=infra/terraform', 'fmt', '-check', '-recursive'],
-        ['-chdir=infra/terraform', 'init', '-backend=false', '-input=false', '-lockfile=readonly'],
-        ['-chdir=infra/terraform', 'validate', '-no-color'],
-        ['-chdir=infra/terraform', 'test', '-no-color'],
-        ['-chdir=infra/terraform', 'test', '-no-color', '-test-directory=tests/legacy'],
-        ['-chdir=infra/terraform', 'test', '-no-color', '-test-directory=tests/long-names'],
-      ],
-    );
-    assert.deepEqual(
-      calls.slice(-3).map((call) => call.workspace),
-      ['demo1', 'default', 'abcdefghijklmnopqrst'],
-    );
-    for (const call of calls) {
-      assert.equal(call.metadata, 'true');
-      assert.equal(call.config, '/dev/null');
-      assert.equal(call.credentialsFile, '/dev/null');
-      assert.equal(call.inheritedCredential, false);
-    }
-  } finally {
-    await rm(fixture, { recursive: true, force: true });
-  }
-});
-
 test('Checkov skips must match resource, rule, file, and exact documented rationale', async () => {
   const validate = await validator();
   const exceptions = JSON.parse(
@@ -310,7 +251,7 @@ test('Checkov skips must match resource, rule, file, and exact documented ration
     check_result: { result: 'SKIPPED', suppress_comment: exception.rationale },
   }));
   const report = {
-    check_type: 'terraform',
+    check_type: 'cloudformation',
     results: { passed_checks: [{}], failed_checks: [], skipped_checks: skips, parsing_errors: [] },
     summary: {
       resource_count: 7,
@@ -322,7 +263,7 @@ test('Checkov skips must match resource, rule, file, and exact documented ration
   };
   assert.doesNotThrow(() => validate('checkov', report, 0, exceptions));
   assert.throws(() => validate('checkov', report, 0, []), /policy/i);
-  for (const patch of [{ check_id: 'CKV_AWS_21' }, { resource: 'aws_s3_bucket.unrelated' }]) {
+  for (const patch of [{ check_id: 'CKV_AWS_21' }, { resource: 'AWS::S3::Bucket.Unrelated' }]) {
     const altered = exceptions.map((entry, index) => (index === 0 ? { ...entry, ...patch } : entry));
     assert.throws(
       () => validate('checkov', report, 0, altered),
@@ -331,8 +272,8 @@ test('Checkov skips must match resource, rule, file, and exact documented ration
   }
   const versioning = {
     check_id: 'CKV_AWS_21',
-    resource: 'aws_s3_bucket.code',
-    file: 's3.tf',
+    resource: 'AWS::S3::Bucket.CodeBucketFF4C7AD6',
+    file: 'serverlessq.template.json',
     rationale: 'Invented versioning exception must never be accepted by this sample policy.',
   };
   assert.throws(() => validate('checkov', report, 0, [...exceptions, versioning]), /policy/i);
@@ -512,22 +453,17 @@ test('publication workflow uses bounded, credential-free jobs with immutable act
   );
   assert.doesNotMatch(
     allRuns.join('\n'),
-    /\|\|\s*true|--soft-fail|--skip-check|--exit-zero|\baws\s|\bterraform\s+(apply|destroy|plan)|npm\s+(install|run\s+test:(all|integration))/,
+    /\|\|\s*true|--soft-fail|--skip-check|--exit-zero|\baws\s|\bcdk\s+(deploy|destroy)|npm\s+(install|run\s+test:(all|integration))/,
   );
   assert.ok(allRuns.some((run) => run.includes('npm ci')));
   assert.ok(allRuns.some((run) => run.includes('npm run test:scripts')));
-  assert.ok(allRuns.some((run) => run.includes('npm run check:terraform')));
+  assert.ok(allRuns.some((run) => run.includes('npm run check:cdk')));
+  assert.ok(
+    workflow.jobs.scanners.steps.some((step) => step.run === 'npm ci'),
+    'Checkov synthesizes the CDK app, so the scanner job installs dependencies',
+  );
   assert.ok(allRuns.some((run) => run.includes('all --online')));
   assert.equal(workflow.jobs.scanners.steps[0].with['fetch-depth'], 0);
-});
-
-test('Terraform provider lock supports local macOS and GitHub Linux runners', async () => {
-  const lock = await readFile(join(root, 'infra/terraform/.terraform.lock.hcl'), 'utf8');
-  const packageHashes = lock.match(/"h1:[^"]+"/g) ?? [];
-  assert.ok(
-    packageHashes.length >= 2,
-    'Regenerate the provider lock for darwin_arm64 and linux_amd64',
-  );
 });
 
 test('tracked snapshots preserve filenames and omit untracked and ignored files', async () => {
