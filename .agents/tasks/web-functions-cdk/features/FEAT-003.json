@@ -1,0 +1,23 @@
+{
+  "id": "FEAT-003",
+  "type": "docs",
+  "description": "Update README and diagram docs for the new deployment flow. Depends on FEAT-001/002 final command names and env vars.",
+  "status": "completed",
+  "steps": [
+    "Read FEAT-001/002 findings and the README sections: Architecture (~24), Prerequisites (70), 'Create the supporting infrastructure' (104-135), 'Deploy' (265-347 incl. browser origins/endpoint controls, log retention, Optional MultiRegion endpoint), Tests (436+), Cleanup (533+).",
+    "Rewrite them: stacks list and purpose; one-time `scripts/cdk.sh bootstrap` (user runs it); `scripts/cdk.sh deploy serverlessq` (supporting stack alone; note stack name must now be given because the app has several stacks); `scripts/deploy.sh` (two passes, WEB_ORIGIN), `scripts/deploy.sh multi-region` with REPLICA_REGIONS; env var table (ENDPOINT_RATE_LIMIT, ENDPOINT_MAX_ENVIRONMENTS, LOG_RETENTION_DAYS, REPLICA_REGIONS, TRIVIA_ENV_NAME, WEB_ORIGIN, API_BASE_URL, REVISION_ID); code updates flow; teardown order; removed `deploy.sh api|web`; behavior changes list. Remove statements that deploy.sh needs `aws lambda-web` / AWS CLI 2.37.13 where no longer true (per-region-ddb.sh still needs it; keep that note there). State that local testing happens before any deploy.",
+    "Update diagrams/serverlessq-architecture.md and diagrams/diagrams.md text where they describe deploy.sh/CLI creating functions (leave the .drawio file unless it names the CLI in a label that is trivial to change).",
+    "Check all relative links and command names against the scripts (docs link checker is part of scan:local)."
+  ],
+  "acceptance_criteria": [
+    "README documents the new flow, every command it names exists, and no stale `deploy.sh api` / `deploy.sh web` / `aws lambda-web` deploy instructions remain except for per-region-ddb.sh.",
+    "`node --test scripts/*.test.mjs` passes."
+  ],
+  "verification": [
+    "node --test scripts/*.test.mjs",
+    "npm run scan:local (offline; note any tool not installed)",
+    "grep-free review: run `npm run test:scripts` once more"
+  ],
+  "blocked_reason": null,
+  "findings": "Verification: node --test scripts/*.test.mjs = 30 pass/0 fail; npm run test:scripts = 30 node tests pass, environment.test.py 18 OK, per-region-ddb harness PASS; npm run scan:local fails only 'Missing --tools DIRECTORY' (scanners not installed, link checker not run). grep for lambda-web/deploy.sh api|web in README+diagrams: only the per-region-ddb.sh note remains. README rewritten: prerequisites, bootstrap via scripts/cdk.sh bootstrap, stacks table, supporting-stack deploy by name, Deploy (two passes, env var table, code updates, behavior changes), MultiRegion via deploy.sh multi-region, Tests, Cleanup order. diagrams.md/serverlessq-architecture.md source references updated; .drawio untouched. README had prior uncommitted edits, committed together."
+}

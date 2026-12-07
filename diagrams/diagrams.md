@@ -38,7 +38,7 @@ group receives `403`. Public routes remain anonymous.
 flowchart LR
     Client["Browser"] --> Endpoint["Function HTTPS endpoint"]
     Endpoint -->|"Current traffic weights"| Revision["Revision: code and runtime settings"]
-    Deploy["Deployment script"] -->|"Creates next revision"| Next["Next revision"]
+    Deploy["CDK deployment"] -->|"Creates next revision"| Next["Next revision"]
     Endpoint -.->|"LatestRevision after activation"| Next
 ```
 
@@ -47,7 +47,7 @@ The default `home` endpoint follows the latest active revision. The optional
 Endpoint creation applies rate and execution-environment limits. Configuration
 changes require a new revision; persisted game data does not.
 
-Source: `scripts/deploy.sh`.
+Source: `infra/cdk/lib/functions-stack.ts`, `infra/cdk/lib/multi-region-stack.ts`, and `scripts/deploy.sh`.
 
 ## Runtime configuration and authentication
 

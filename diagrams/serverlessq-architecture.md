@@ -27,7 +27,7 @@ The [textual request flows](diagrams.md) describe the same authentication contra
 ## Sources and artwork
 
 Component references in the editable source point to retained application
-files and Terraform resources. The embedded AWS icons come from the official
+files and CDK infrastructure code. The embedded AWS icons come from the official
 AWS Architecture Icons package. Existing artwork and styles are preserved
 when changing labels or source references. Cognito uses the certified AWS4
 resource icon and security-category gradient.
@@ -40,9 +40,9 @@ Relevant sources:
 - `packages/api/src/sse.ts`
 - `packages/api/src/middleware/adminAuth.ts`
 - `packages/api/src/auth/adminJwt.ts`
-- `infra/terraform/cognito.tf`
+- `infra/cdk/lib/trivia-stack.ts`
 - `packages/api/src/metrics.ts`
 - `packages/shared/src/repositories/ddb.ts`
-- `infra/terraform/dynamodb.tf`
-- `infra/terraform/s3.tf`
+- `infra/cdk/lib/functions-stack.ts`
+- `infra/cdk/lib/multi-region-stack.ts`
 - `scripts/deploy.sh`

@@ -1,4 +1,15 @@
-# ServerlessQ: AWS Lambda Web Functions trivia sample
+# aws-lambda-web-function-trivia-cdk
+
+ServerlessQ trivia on AWS Lambda Web Functions, with its supporting
+infrastructure defined in the AWS CDK (TypeScript).
+
+This project is based on
+[aws-samples/sample-aws-lambda-web-functions-live-trivia](https://github.com/aws-samples/sample-aws-lambda-web-functions-live-trivia),
+which defines the same infrastructure with Terraform. This version replaces
+Terraform with a CDK stack in `infra/cdk`, and the deployment, seed, and
+teardown scripts read that stack's CloudFormation outputs. The application code
+is unchanged.
+
 
 ServerlessQ is a multiplayer trivia sample built with Node.js 24, Express,
 React, AWS Lambda Web Functions, Amazon DynamoDB, and Amazon Cognito. Players
@@ -37,7 +48,7 @@ the answer endpoint.
 Cognito authenticates administrators with a public app client and authorizes
 members of the `admins` group. Player routes remain anonymous. The frontend's
 IAM role permits logging; the API role permits access to the application
-tables and logging. A private, versioned S3 bucket stores deployment ZIPs.
+tables and logging. A private, versioned S3 bucket stores the function code that CDK publishes.
 CloudWatch receives application logs and metrics.
 
 All persistent resources live in `primary_region`. Optional MultiRegion
@@ -59,12 +70,15 @@ documentation](diagrams/diagrams.md), or download and edit the
 ## Prerequisites
 
 - Node.js 24 and npm. `.nvmrc` selects the supported major version.
-- Terraform 1.6 or later and the providers pinned in
-  `infra/terraform/.terraform.lock.hcl`.
-- AWS CLI with the `aws lambda-web` commands available, plus `jq`, Bash, and
-  ZIP tooling. Verify availability with `aws lambda-web help`.
+- The AWS CDK, installed by `npm ci` from the pinned `aws-cdk` and
+  `aws-cdk-lib` versions in `package.json`. No global install is needed.
+- The AWS CLI, `jq`, and Bash. `scripts/deploy.sh` and `scripts/teardown.sh`
+  use read-only and stack-deletion CloudFormation calls. Only
+  `scripts/per-region-ddb.sh` still needs the `aws lambda-web` commands (AWS CLI
+  2.37.13 or later).
 - AWS credentials for a development account with permission to create the
-  resources declared in `infra/terraform` and deploy Lambda Web Functions.
+  resources declared in `infra/cdk` and deploy Lambda Web Functions through
+  CloudFormation.
 - Access to Lambda Web Functions in the selected region.
 
 Use your own CLI profile and region:
@@ -78,67 +92,117 @@ npm ci
 ```
 
 No account number, deployed URL, or administrator password is supplied by this
-repository. Terraform state and local variable files are ignored by Git; keep
-them private and backed up. A team deployment should configure an appropriately
-secured remote state backend.
+repository. Infrastructure state lives in CloudFormation in your account, so
+there is no local state file to protect.
 
+The CDK needs a one-time bootstrap per account and region, which you run
+yourself. Check for it, and bootstrap only if the stack is missing:
+
+```bash
+aws cloudformation describe-stacks --stack-name CDKToolkit \
+  --query 'Stacks[0].StackStatus' --output text \
+  || scripts/cdk.sh bootstrap
+```
+
+Bootstrap every region that hosts a stack, including each region in
+`REPLICA_REGIONS` when you use the optional MultiRegion endpoint.
+
+Test the web application locally (see [Local development](#local-development))
+before you deploy anything beyond the supporting stack.
 ## Create the supporting infrastructure
 
-Choose an independent Terraform workspace with a short environment name:
+The CDK app in `infra/cdk` defines several stacks that you deploy at
+different times:
+
+| Stack                           | Contents                                                              | Deployed by                       |
+| ------------------------------- | --------------------------------------------------------------------- | --------------------------------- |
+| `serverlessq[-env]`             | DynamoDB tables, Cognito pool, execution roles, code bucket           | `scripts/cdk.sh deploy <stack>`   |
+| `serverlessq[-env]-functions`   | The `serverlessq-api` and `serverlessq-web` Web Functions, `home` endpoints, log groups | `scripts/deploy.sh` |
+| `serverlessq[-env]-multi`       | Optional `global` MultiRegion endpoints; only when `REPLICA_REGIONS` is set | `scripts/deploy.sh multi-region` |
+| `serverlessq[-env]-logs-<region>` | Pre-created log groups in each replica region                       | `scripts/deploy.sh multi-region`  |
+
+Deploy the supporting stack first. The app has several stacks, so name it
+explicitly; it needs no built function code:
 
 ```bash
 export TRIVIA_ENV_NAME=dev
-cp infra/terraform/terraform.tfvars.example infra/terraform/terraform.tfvars
-scripts/terraform.sh init
-scripts/terraform.sh plan
-scripts/terraform.sh apply
+scripts/cdk.sh diff serverlessq-dev
+scripts/cdk.sh deploy serverlessq-dev
 npm run build
-scripts/seed.sh
+ADMIN_EMAIL=you@example.com scripts/seed.sh
 ```
 
-Review the plan before applying. Set `primary_region` in the local variable
-file to your selected region. Environment names use 1–20 lowercase letters,
-digits, or hyphens, start with a letter, and cannot contain consecutive or
-trailing hyphens. `default` is reserved.
+Without `TRIVIA_ENV_NAME` the stack is named `serverlessq`. Review the diff
+before deploying. `scripts/cdk.sh` passes its arguments to the CDK CLI for the
+selected environment and never deploys by itself. For `synth`, `diff`, and
+`deploy` it first runs `scripts/package-functions.sh`, which builds the
+functions into `infra/cdk/build/{api,web}`, unless you name only the supporting
+stack or set `TRIVIA_SKIP_PACKAGE=1`. These optional variables configure the
+stacks:
 
-`TRIVIA_ENV_NAME=dev` produces names such as `serverlessq-dev-api`,
-`serverlessq-dev-web`, and `dev-serverlessq-games`. Keep the same environment,
-account, and region selected for deployment, seeding, and cleanup. Unset
-`TRIVIA_ENV_NAME` to use the default workspace and its configurable resource
-names. Named workspaces derive their names and table prefix automatically.
+| Variable          | Default     | Meaning                                                        |
+| ----------------- | ----------- | -------------------------------------------------------------- |
+| `PRIMARY_REGION`  | `us-east-1` | Region of the tables, Cognito pool, and bucket                 |
+| `REPLICA_REGIONS` | empty       | Comma-separated extra regions for the MultiRegion endpoint     |
+| `TABLE_PREFIX`    | empty       | Table prefix, honoured only when `TRIVIA_ENV_NAME` is unset    |
+| `ENABLE_TTL`      | `true`      | Set to `false` to disable DynamoDB TTL on `expiresAt`          |
+
+Set them the same way on every `scripts/cdk.sh` run, because a later deploy
+without them reverts the stack to the defaults. When the stack is not in
+`us-east-1`, also export `PRIMARY_REGION` (or `AWS_REGION`) for the other
+scripts so they find it.
+
+Environment names use 1–20 lowercase letters, digits, or hyphens, start with a
+letter, and cannot contain consecutive or trailing hyphens. `default` is
+reserved.
+
+`TRIVIA_ENV_NAME=dev` produces the stack `serverlessq-dev` and names such as
+`serverlessq-dev-api`, `serverlessq-dev-web`, and `dev-serverlessq-games`. Keep
+the same environment, account, and region selected for deployment, seeding, and
+cleanup. Unset `TRIVIA_ENV_NAME` to use the default stack, `serverlessq`, and
+its configurable table prefix. Named environments derive their names and table
+prefix automatically.
+
+`scripts/infra-outputs.sh` prints the selected stack's outputs as JSON, for
+example `scripts/infra-outputs.sh | jq -r .cognito_user_pool_id.value`. The
+other scripts read their settings through it.
 
 The seed creates the `AWS Trivia Sample` question set. It adopts an existing
 set with that name, skips existing questions by text, and moves older matching
 questions into the set. It uses AWS DynamoDB, including during local
-development.
+development. `ADMIN_EMAIL` is optional; see the next section.
 
 ## Administrator bootstrap
 
-Terraform creates a Cognito user pool, a public SPA app client without a client
-secret, and an `admins` group. Self-registration is disabled. A bootstrap
-operator with Cognito administrator permissions must create each user and add
-them to that group:
+The stack creates a Cognito user pool, a public SPA app client without a client
+secret, and an `admins` group. The pool starts empty and self-registration is
+disabled, so each administrator must be created by an operator with Cognito
+administrator permissions. Players do not need an account.
+
+The seed script does this when given `ADMIN_EMAIL`:
 
 ```bash
-export COGNITO_REGION="$(scripts/terraform.sh output -raw cognito_region)"
-export COGNITO_USER_POOL_ID="$(scripts/terraform.sh output -raw cognito_user_pool_id)"
-export COGNITO_APP_CLIENT_ID="$(scripts/terraform.sh output -raw cognito_app_client_id)"
-
-# Replace this address with the administrator's address. Cognito sends the
-# invitation and temporary password; do not put passwords in Terraform.
-export ADMIN_EMAIL=administrator@example.com
-aws cognito-idp admin-create-user \
-  --user-pool-id "$COGNITO_USER_POOL_ID" \
-  --username "$ADMIN_EMAIL" \
-  --user-attributes Name=email,Value="$ADMIN_EMAIL" Name=email_verified,Value=true \
-  --desired-delivery-mediums EMAIL \
-  --region "$COGNITO_REGION"
-aws cognito-idp admin-add-user-to-group \
-  --user-pool-id "$COGNITO_USER_POOL_ID" \
-  --username "$ADMIN_EMAIL" \
-  --group-name admins \
-  --region "$COGNITO_REGION"
+ADMIN_EMAIL=administrator@example.com scripts/seed.sh
 ```
+
+It creates the user if absent, with the email address as the username, and adds
+it to `admins`. Re-running is safe: an existing user is not recreated, and is
+added to the group if it was missing. Cognito emails a temporary password valid
+for 7 days; no password passes through the script.
+
+If the invitation email does not arrive (check spam), set a permanent password
+directly. This command puts the password in your shell history, so clear it
+afterwards or prefer the email flow:
+
+```bash
+aws cognito-idp admin-set-user-password \
+  --user-pool-id "$(scripts/infra-outputs.sh | jq -r .cognito_user_pool_id.value)" \
+  --username administrator@example.com \
+  --password 'replace-with-a-strong-password' --permanent
+```
+
+Passwords need at least 12 characters with uppercase and lowercase letters,
+digits, and symbols.
 
 Open `/admin`, sign in, and complete the required first-login password change.
 The browser uses Cognito SRP authentication and stores its authenticated
@@ -168,25 +232,46 @@ from completing sign-in.
 
 ## Local development
 
-Local API development uses your workspace's AWS tables and Cognito pool:
+You can run the API and web app locally after deploying only the stack; the
+Lambda Web Functions are not needed. Locally the API uses your own AWS
+credentials rather than the stack's execution role, so they need DynamoDB access
+to the environment's tables. Deploy and seed first, as described in
+[Create the supporting infrastructure](#create-the-supporting-infrastructure),
+including an administrator if you want to use `/admin`.
+
+In the first terminal, run the API against the environment's tables and pool:
 
 ```bash
-export DDB_REGION="$(scripts/terraform.sh output -raw ddb_region)"
-export SERVERLESSQ_TABLE_PREFIX="$(scripts/terraform.sh output -raw table_prefix)"
-export COGNITO_REGION="$(scripts/terraform.sh output -raw cognito_region)"
-export COGNITO_USER_POOL_ID="$(scripts/terraform.sh output -raw cognito_user_pool_id)"
-export COGNITO_APP_CLIENT_ID="$(scripts/terraform.sh output -raw cognito_app_client_id)"
+export TRIVIA_ENV_NAME=dev
+OUT="$(scripts/infra-outputs.sh)"
+o() { jq -r ".$1.value" <<<"$OUT"; }
+export DDB_REGION="$(o ddb_region)"
+export SERVERLESSQ_TABLE_PREFIX="$(o table_prefix)"
+export COGNITO_REGION="$(o cognito_region)"
+export COGNITO_USER_POOL_ID="$(o cognito_user_pool_id)"
+export COGNITO_APP_CLIENT_ID="$(o cognito_app_client_id)"
 export WEB_ORIGIN=http://127.0.0.1:5173
 make run-api
 ```
 
-In a second terminal, supply the same Cognito settings and run `make dev-web`.
-For Vite, export them as `VITE_COGNITO_REGION`, `VITE_COGNITO_USER_POOL_ID`, and
-`VITE_COGNITO_APP_CLIENT_ID`; the built web host uses the unprefixed names.
+In a second terminal, run the Vite development frontend with the same Cognito
+settings under `VITE_` names:
+
+```bash
+export TRIVIA_ENV_NAME=dev
+OUT="$(scripts/infra-outputs.sh)"
+o() { jq -r ".$1.value" <<<"$OUT"; }
+export VITE_COGNITO_REGION="$(o cognito_region)"
+export VITE_COGNITO_USER_POOL_ID="$(o cognito_user_pool_id)"
+export VITE_COGNITO_APP_CLIENT_ID="$(o cognito_app_client_id)"
+make dev-web
+```
+
 Open `http://127.0.0.1:5173`. For the built frontend, use
-`WEB_ORIGIN=http://127.0.0.1:3001 make run-api` and `make run-web`, then open
-`http://127.0.0.1:3001`. With `NODE_ENV=development` and no `WEB_ORIGIN`, only
-`http://127.0.0.1:5173` is allowed; explicit configuration replaces that default.
+`WEB_ORIGIN=http://127.0.0.1:3001 make run-api` and `make run-web`, which reads
+the unprefixed `COGNITO_*` names, then open `http://127.0.0.1:3001`. With
+`NODE_ENV=development` and no `WEB_ORIGIN`, only `http://127.0.0.1:5173` is
+allowed; explicit configuration replaces that default.
 
 The API binds to `127.0.0.1:3000`, the built web host to `127.0.0.1:3001`, and
 Vite to loopback port `5173`. `AWS_LAMBDA_HTTP_ENDPOINT` overrides the server
@@ -197,23 +282,61 @@ These identifiers are configuration, not credentials.
 
 ## Deploy
 
-With infrastructure applied and the same environment selected:
+Run the web application locally first (see [Local development](#local-development)).
+Deploy to AWS only after it behaves as expected. With the supporting stack
+deployed and the same environment selected:
 
 ```bash
 scripts/deploy.sh
 ```
 
-The default workflow deploys the API, deploys the web function with that API's
-URL, and publishes an API revision with the exact deployed web origin allowed.
-The script builds and packages each function, uploads its ZIP to the private
-code bucket, and waits for an active endpoint. Subsequent deployments create
-new revisions; the `home` endpoint follows the latest active revision.
+`scripts/deploy.sh` is a thin driver over the CDK. It packages the functions
+with `scripts/package-functions.sh`, publishes the code to the private code
+bucket through CDK, and deploys the `-functions` stack in two passes:
 
-Targeted deployments are available with `scripts/deploy.sh api` and
-`scripts/deploy.sh web`. When updating only the API, preserve the exact web
-origin through `WEB_ORIGIN`. Use the URLs printed by deployment, then verify
-`/api/health` and open the web endpoint. Create a game in `/admin`, choose the
-seeded question set, open its host view, and share the game-specific join URL.
+1. Pass 1 deploys both functions with `WEB_ORIGIN` unset, so browsers are
+   denied. The web function receives the API URL as `API_BASE_URL`.
+2. Pass 2 reads the `WebEndpointUrl` output and redeploys with
+   `WEB_ORIGIN=<that URL>`, which creates only a new API revision. It is
+   skipped when `ApiWebOrigin` already matches or when you set `WEB_ORIGIN`
+   yourself (pass 1 then uses it).
+
+The script then checks `/api/health` on the API endpoint, unless
+`ENDPOINT_RATE_LIMIT=0`. CloudFormation waits for the endpoints. The `home`
+endpoint follows the latest active revision.
+
+`scripts/deploy.sh` accepts only no argument or `multi-region`. The former
+`api` and `web` arguments are removed: CDK replaces only the revision whose
+code or environment changed. Use the printed URLs, verify `/api/health`, and
+open the web endpoint. Create a game in `/admin`, choose the seeded question
+set, open its host view, and share the game-specific join URL.
+
+To update code, edit it and run `scripts/deploy.sh` again. A changed code hash
+or `REVISION_ID` (default: the short git commit, else `local`) creates a new
+revision. If you use the MultiRegion endpoint, republish it afterwards with
+`scripts/deploy.sh multi-region`.
+
+| Variable                  | Default       | Meaning                                                      |
+| ------------------------- | ------------- | ------------------------------------------------------------ |
+| `TRIVIA_ENV_NAME`         | empty         | Environment name, which selects the stack and resource names |
+| `WEB_ORIGIN`              | derived       | Exact browser origins allowed by the API                     |
+| `API_BASE_URL`            | derived       | API URL used by the web function; defaults to the API endpoint |
+| `ENDPOINT_RATE_LIMIT`     | `100`         | Requests per second per endpoint                             |
+| `ENDPOINT_MAX_ENVIRONMENTS` | `10`        | Maximum execution environments per region                    |
+| `LOG_RETENTION_DAYS`      | `14`          | CloudWatch Logs retention                                    |
+| `REPLICA_REGIONS`         | empty         | Extra regions for the MultiRegion endpoint                   |
+| `REVISION_ID`             | git short SHA | Label for the function revision                              |
+
+Behavior changes from the earlier CLI-based script:
+
+- Changing `ENDPOINT_RATE_LIMIT` or `ENDPOINT_MAX_ENVIRONMENTS` now updates
+  existing endpoints on the next deploy. The old script ignored them for
+  existing endpoints.
+- Validation of these variables happens when the CDK app synthesizes.
+- CloudFormation replaces the script's own wait loops. The `/api/health` check
+  remains.
+- Deployment targets the account of your credentials, so the old account-match
+  guard is gone.
 
 ### Browser origins and endpoint controls
 
@@ -240,42 +363,36 @@ ENDPOINT_RATE_LIMIT=200 ENDPOINT_MAX_ENVIRONMENTS=5 scripts/deploy.sh
 steps of 1000. Zero blocks requests. `ENDPOINT_MAX_ENVIRONMENTS` accepts
 integers from 2 to 10000. Increasing either value increases potential spend;
 these controls do not guarantee a budget. Creation always includes both
-controls, including optional MultiRegion endpoints. Targeted revision updates
-and existing MultiRegion endpoints preserve their current endpoint controls;
-review and configure those limits separately if deploying to an older endpoint.
+controls, including the optional MultiRegion endpoints.
 The API also caps SSE streams inside each execution environment at 50 per game
 and 100 total, and closes streams after publishing a game's final snapshot.
 These are per-environment safeguards rather than distributed global quotas.
 For stricter production controls, put CloudFront and AWS WAF in front of the
 endpoint or add a shared quota store.
-Deployment also creates the function's exact CloudWatch log groups and sets
-14-day retention. Override it with a supported CloudWatch Logs value, for
-example `LOG_RETENTION_DAYS=30 scripts/deploy.sh`. The deploying identity needs
-permission to create those groups and set their retention policy. Structured API
+The functions stack also creates the functions' exact CloudWatch log groups
+with 14-day retention. Override it with a supported CloudWatch Logs value, for
+example `LOG_RETENTION_DAYS=30 scripts/deploy.sh`. Structured API
 request and unhandled-error logs include the Lambda Web Function request ID so a
 client-visible failure can be correlated with its CloudWatch records.
-The HomeRegion workflow requires an active `home` endpoint in `LatestRevision`
-mode with one revision serving 100% of traffic. It verifies the returned
-revision, its configuration, and the effective endpoint controls before
-reporting success. An endpoint whose effective rate is zero uses these
-control-plane checks and skips HTTP smoke requests; traffic-enabled API
-endpoints must still pass `/api/health`.
-
 ### Optional MultiRegion endpoint
 
-Set `replica_regions` to supported additional regions, apply Terraform, and
-deploy the current API revision before creating the optional endpoint:
+The MultiRegion endpoint lives in its own stack, so you can deploy it later
+than the home functions. Bootstrap each replica region, set `REPLICA_REGIONS`
+to supported additional regions, and deploy the home functions first:
 
 ```bash
-scripts/deploy.sh api multi-region
+REPLICA_REGIONS=us-west-2,eu-west-1 scripts/deploy.sh multi-region
 ```
 
-This publishes the revision already serving `home` to an additive `global`
-endpoint. It verifies region configuration and leaves the home endpoint
-unchanged. Data stays in the primary region, so remote requests incur
-cross-region latency and transfer costs. To use this API endpoint from the
-frontend, deploy the web function with its printed URL as `API_BASE_URL` and
-retain the web origin in the API's `WEB_ORIGIN` setting.
+The script reads the revision IDs that `home` serves from the functions stack
+and passes them to the `-multi` stack as the `ApiRevisionId` and
+`WebRevisionId` parameters. It also deploys the `-logs-<region>` stacks. The
+parameters have no default, so a deploy without them fails. The command
+publishes the revision already serving `home` to an additive `global`
+endpoint and leaves the home endpoint unchanged. Data stays in the primary
+region, so remote requests incur cross-region latency and transfer costs. Use
+the same `REPLICA_REGIONS` on every run of `scripts/cdk.sh` and
+`scripts/deploy.sh`.
 
 ## Security, cost, and sample limitations
 
@@ -319,10 +436,11 @@ longer-term rollback elsewhere; artifacts can be rebuilt from source.
 The artifact bucket has no cross-region replication, upload-event consumer,
 or S3 server access logging; deployment-artifact access is not recorded by S3
 access logs. It uses S3-managed encryption rather than KMS-by-default and
-stores neither Terraform state nor player records. These four design choices
-have resource-specific Checkov exceptions in `infra/terraform/s3.tf` and exact
-matching rationale in `scripts/scanners/checkov-exceptions.json`. Versioning
-is checked through the full Terraform graph without an exception.
+stores no player records. Of these choices, only the missing access logging
+raises a Checkov finding on the synthesized CloudFormation template
+(`CKV_AWS_18`). Its skip is declared in `infra/cdk/lib/trivia-stack.ts` with
+exact matching rationale in `scripts/scanners/checkov-exceptions.json`.
+Versioning, encryption, and public access blocks pass without an exception.
 
 The API accepts uncompressed JSON bodies up to 16 KiB. Larger bodies return
 `413`, compressed request bodies return `415` without decompression, and
@@ -374,7 +492,10 @@ npm test
 npm run test:scripts
 ```
 
-Unit and script tests use isolated fixtures and fake AWS commands. The
+Unit and script tests use isolated fixtures and fake AWS commands. `npm test`
+includes the CDK stack tests in `infra/cdk/test`, which synthesize the stacks
+locally without AWS credentials. To synthesize everything by hand without
+deploying, run `scripts/cdk.sh synth --all`. The
 integration suite uses real DynamoDB and AWS credentials:
 
 ```bash
@@ -387,14 +508,13 @@ environment setup and table lifecycle.
 
 ### Publication checks
 
-The GitHub workflow runs Node.js 24 build/lint/unit/script checks, Terraform
-validation and three mock-provider test suites, source scanners, and
-documentation links. It uses read-only repository permissions and needs no
-AWS credentials. It never deploys or runs the live integration suite.
+The GitHub workflow runs Node.js 24 build/lint/unit/script checks, the CDK
+type check and stack tests, source scanners, and documentation links. It uses
+read-only repository permissions and needs no AWS credentials. It never
+deploys or runs the live integration suite.
 
-The Terraform gate requires exactly Terraform 1.16.3 and uses the committed
-provider lock without updates. Mock-provider tests require Terraform 1.7 or
-later even though infrastructure deployment supports 1.6.
+`npm run check:cdk` type-checks `infra/cdk` and runs its stack tests, which
+synthesize the template locally with a placeholder account.
 
 Install scanner tools outside the repository using Node.js 24, Python 3.12,
 `curl`, and `tar`:
@@ -402,7 +522,7 @@ Install scanner tools outside the repository using Node.js 24, Python 3.12,
 ```bash
 node scripts/install-scanners.mjs \
   --destination /tmp/serverlessq-publication-tools --python python3.12
-npm run check:terraform
+npm run check:cdk
 npm run scan:local -- --tools /tmp/serverlessq-publication-tools
 ```
 
@@ -415,7 +535,9 @@ and a complete hash-locked dependency set. Tool versions are recorded in
 Scanners operate on a snapshot of the Git index, including staged changes:
 Gitleaks checks tracked source, Semgrep checks JavaScript/TypeScript with the
 project's security rules, Bandit checks all tracked Python, and Checkov
-evaluates the complete Terraform graph. Missing tools/reports, findings,
+evaluates the CloudFormation template synthesized from the tracked CDK app.
+Synthesis uses the checkout's installed dependencies, so run `npm ci` first.
+Missing tools/reports, findings,
 parser errors, empty inputs, and undocumented Checkov skips fail the gate.
 Reports are written to a temporary directory printed by the runner.
 Semgrep's project rules cover common Node, Express, and browser hazards; they
@@ -426,8 +548,11 @@ additional suppressions fail the gate. Link exclusions also fail the gate.
 
 Checkov rule `CKV_AWS_119` requires customer-managed KMS keys. The six tables
 use DynamoDB's AWS-owned default encryption, so their resource-local skips are
-accepted policy deviations, not false positives. Each skip is locked to its
-exact resource and rationale in `scripts/scanners/checkov-exceptions.json`.
+accepted policy deviations, not false positives. Each skip is declared as
+template metadata in `infra/cdk/lib/trivia-stack.ts` and locked to its exact
+resource (CDK logical ID) and rationale in
+`scripts/scanners/checkov-exceptions.json`. Renaming one of these constructs
+changes its logical ID, which the gate rejects until the policy is updated.
 Use customer-managed keys, with deliberate key access, retention, restore, and
 cleanup procedures, when production requirements need customer key control or
 auditing.
@@ -465,9 +590,14 @@ scripts/teardown.sh --dry-run
 scripts/teardown.sh
 ```
 
-Review the targets shown by the dry run. Cleanup deletes the selected
-environment's Lambda Web Functions, endpoints and revisions, Terraform
-resources, code-bucket versions, and associated function log groups. The
-interactive command requires typing `destroy`. `--yes` is available for
+Review the targets shown by the dry run. Cleanup deletes the CloudFormation
+stacks in this order: `-multi`, each `-logs-<region>`, and `-functions` (the
+functions, endpoints, and revisions). It then removes any leftover function log
+groups, purges every object version from the code bucket, because
+CloudFormation cannot delete a non-empty bucket, and deletes the supporting
+stack with its tables, Cognito pool and users, roles, and bucket. Use
+`scripts/teardown.sh` rather than `cdk destroy`, which does not empty the
+bucket or clean up log groups. The interactive command requires
+typing `destroy`. `--yes` is available for
 intentional automation. Cleanup is destructive and cannot recover game data.
 Check the account afterwards for any resources created outside these scripts.
