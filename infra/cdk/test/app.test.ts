@@ -1,12 +1,14 @@
 // Runs bin/app.ts as a child process and lists the synthesized stacks.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 const cdkDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDirs: string[] = [];
+// Packaged code under build/ (git-ignored) makes the missing-code error unreachable.
+const hasPackagedCode = ['api', 'web'].some((name) => existsSync(join(cdkDir, 'build', name)));
 afterAll(() => {
   for (const dir of outDirs) rmSync(dir, { recursive: true, force: true });
 });
@@ -62,7 +64,7 @@ describe('bin/app.ts', () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('REPLICA_REGIONS must not include PRIMARY_REGION');
   });
-  it('names scripts/package-functions.sh when code is missing and no placeholder is allowed', () => {
+  it.skipIf(hasPackagedCode)('names scripts/package-functions.sh when code is missing and no placeholder is allowed', () => {
     const result = runApp({ TRIVIA_CODE_PLACEHOLDER: '' });
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('scripts/package-functions.sh');
