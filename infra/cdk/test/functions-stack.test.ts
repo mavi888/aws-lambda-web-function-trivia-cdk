@@ -50,13 +50,13 @@ describe('functions stack', () => {
   it('sets the function environment, without WEB_ORIGIN by default', () => {
     const api = environmentOf(template, 'ApiFunctionCE5E3118');
     expect(api).toMatchObject({
-      SERVERLESSQ_TABLE_PREFIX: '',
       DDB_REGION: 'us-east-1',
       COGNITO_REGION: 'us-east-1',
       REVISION_ID: 'test',
       TRIVIA_FUNCTION_NAME: 'serverlessq-api',
       NODE_ENV: 'production',
     });
+    expect(api).not.toHaveProperty('SERVERLESSQ_TABLE_PREFIX');
     expect(api).toHaveProperty('COGNITO_USER_POOL_ID');
     expect(api).toHaveProperty('COGNITO_APP_CLIENT_ID');
     for (const key of ['WEB_ORIGIN', 'TRIVIA_ENV_NAME', 'EARLY_REVEAL', 'API_BASE_URL']) {

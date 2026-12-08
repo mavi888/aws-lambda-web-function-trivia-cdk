@@ -39,7 +39,7 @@ export class FunctionsStack extends Stack {
     const retention = settings.logRetentionDays as logs.RetentionDays;
     const bucket = s3.Bucket.fromBucketName(this, 'CodeBucket', names.codeBucketName);
     const environment = (): Record<string, string> => ({
-      SERVERLESSQ_TABLE_PREFIX: names.tablePrefix,
+      ...(names.tablePrefix === '' ? {} : { SERVERLESSQ_TABLE_PREFIX: names.tablePrefix }),
       DDB_REGION: this.region,
       COGNITO_REGION: this.region,
       COGNITO_USER_POOL_ID: Fn.importValue(cognitoExportName(names, 'UserPoolId')),

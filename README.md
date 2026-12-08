@@ -109,6 +109,38 @@ Bootstrap every region that hosts a stack, including each region in
 
 Test the web application locally (see [Local development](#local-development))
 before you deploy anything beyond the supporting stack.
+## Quick start: deploy the Web Functions
+
+Run these commands in order from this directory. Skip the bootstrap if the
+`CDKToolkit` stack already exists in your account and region. Leave
+`TRIVIA_ENV_NAME` unset to use the default stack names `serverlessq` and
+`serverlessq-functions`. If you set it, use the same value in every command.
+
+```bash
+export AWS_PROFILE=my-development-profile   # omit if you use the default profile
+export AWS_REGION=us-east-1
+aws sts get-caller-identity                 # confirm the account
+nvm use && npm ci
+
+# One time per account and region
+aws cloudformation describe-stacks --stack-name CDKToolkit \
+  --query 'Stacks[0].StackStatus' --output text || scripts/cdk.sh bootstrap
+
+# 1. Supporting stack: tables, Cognito, roles, code bucket
+scripts/cdk.sh deploy serverlessq
+
+# 2. Web Functions: api and web, then the exact web origin, then a health check
+scripts/deploy.sh
+
+# 3. Optional: sample questions and the first administrator
+npm run build
+ADMIN_EMAIL=you@example.com scripts/seed.sh
+```
+
+`scripts/deploy.sh` prints the `Web` and `Api` URLs when it finishes. Step 1
+must come first: without it, `scripts/deploy.sh` stops with
+`Stack 'serverlessq' has no outputs`. The sections below explain each step.
+
 ## Create the supporting infrastructure
 
 The CDK app in `infra/cdk` defines several stacks that you deploy at
