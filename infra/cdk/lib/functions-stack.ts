@@ -6,9 +6,11 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import type { Construct } from 'constructs';
 import {
   resolveNames,
+  validateCanary,
   validateEndpointMaxEnvironments,
   validateEndpointRateLimit,
   validateLogRetentionDays,
+  type CanarySettings,
   type ResolvedNames,
   type StackSettings,
 } from './naming.ts';
@@ -27,12 +29,15 @@ export class FunctionsStack extends Stack {
   public readonly names: ResolvedNames;
   public readonly api: lambda.WebFunction;
   public readonly web: lambda.WebFunction;
+  private readonly canarySettings: CanarySettings | undefined;
   constructor(scope: Construct, id: string, props: FunctionsStackProps) {
     const { settings, ...stackProps } = props;
     super(scope, id, stackProps);
     validateEndpointRateLimit(settings.endpointRateLimit);
     validateEndpointMaxEnvironments(settings.endpointMaxEnvironments);
     validateLogRetentionDays(settings.logRetentionDays);
+    validateCanary(settings.canary);
+    this.canarySettings = settings.canary;
     this.names = resolveNames(settings, this.account, this.region);
     const names = this.names;
     for (const [key, value] of Object.entries(names.tags)) Tags.of(this).add(key, value);
@@ -50,6 +55,7 @@ export class FunctionsStack extends Stack {
       ...(names.environmentName === '' ? {} : { TRIVIA_ENV_NAME: names.environmentName }),
       ...(settings.earlyReveal === '' ? {} : { EARLY_REVEAL: settings.earlyReveal }),
     });
+    const canary = settings.canary;
     const create = (
       key: 'Api' | 'Web',
       functionName: string,
@@ -63,7 +69,7 @@ export class FunctionsStack extends Stack {
         retention,
         removalPolicy: RemovalPolicy.DESTROY,
       });
-      return new lambda.WebFunction(this, key, {
+      const webFunction = new lambda.WebFunction(this, key, {
         webFunctionName: functionName,
         runtime: lambda.WebFunctionRuntime.NODEJS_24_X,
         role: iam.Role.fromRoleArn(
@@ -93,6 +99,11 @@ export class FunctionsStack extends Stack {
           maxEnvironments: settings.endpointMaxEnvironments,
         },
       });
+      this.applyCanary(
+        webFunction,
+        key === 'Api' ? canary?.apiStableRevisionId : canary?.webStableRevisionId,
+      );
+      return webFunction;
     };
     this.api = create(
       'Api',
@@ -123,5 +134,17 @@ export class FunctionsStack extends Stack {
     out('ApiRevisionId', this.api.revisionId);
     out('WebRevisionId', this.web.revisionId);
     if (settings.webOrigin !== '') out('ApiWebOrigin', settings.webOrigin);
+  }
+  // Canary through the L1 escape hatch: the high-level endpoint only offers a single revision at
+  // 100%. The home endpoint is rewritten to weight the new revision and a previous one. The
+  // previous revision is retained so CloudFormation does not delete it while it serves traffic.
+  private applyCanary(webFunction: lambda.WebFunction, stableRevisionId: string | undefined): void {
+    const canary = this.canarySettings;
+    if (canary === undefined || stableRevisionId === undefined || stableRevisionId === '') return;
+    webFunction.resourceRevision.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    webFunction.endpoint.resource.addPropertyOverride('RevisionWeights', [
+      { RevisionId: webFunction.revisionId, Weight: canary.weight },
+      { RevisionId: stableRevisionId, Weight: 100 - canary.weight },
+    ]);
   }
 }

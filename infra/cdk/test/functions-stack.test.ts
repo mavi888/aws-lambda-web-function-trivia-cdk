@@ -152,3 +152,35 @@ describe('functions stack', () => {
     }
   });
 });
+describe('canary on the home endpoint', () => {
+  const canary = synth({
+    canary: { weight: 10, apiStableRevisionId: 'rev-old-api', webStableRevisionId: '' },
+  });
+  const weightsOf = (template: Template, logicalId: string) =>
+    template.toJSON().Resources[logicalId].Properties.RevisionWeights;
+  it('splits the API endpoint between the new and the stable revision', () => {
+    const weights = weightsOf(canary, 'ApiEndpoint4F160690');
+    expect(weights).toHaveLength(2);
+    expect(weights[0].Weight).toBe(10);
+    expect(JSON.stringify(weights[0].RevisionId)).toContain('ApiRevision');
+    expect(weights[1]).toEqual({ RevisionId: 'rev-old-api', Weight: 90 });
+  });
+  it('retains the revision of a split function and leaves the other at 100%', () => {
+    expect(canary.toJSON().Resources.ApiRevision2114960A.DeletionPolicy).toBe('Retain');
+    const web = Object.entries(canary.findResources('AWS::Lambda::WebFunctionEndpoint')).find(
+      ([id]) => id.startsWith('Web'),
+    )!;
+    expect(web[1].Properties.RevisionWeights).toHaveLength(1);
+  });
+  it('keeps 100% to the new revision without a canary', () => {
+    expect(weightsOf(synth(), 'ApiEndpoint4F160690')).toHaveLength(1);
+  });
+  it('rejects an invalid weight or a canary without a stable revision', () => {
+    expect(() =>
+      synth({ canary: { weight: 0, apiStableRevisionId: 'x', webStableRevisionId: '' } }),
+    ).toThrow(/CANARY_WEIGHT/);
+    expect(() =>
+      synth({ canary: { weight: 10, apiStableRevisionId: '', webStableRevisionId: '' } }),
+    ).toThrow(/STABLE_REVISION_ID/);
+  });
+});

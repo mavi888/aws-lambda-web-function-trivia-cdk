@@ -29,6 +29,8 @@ import { TriviaStack } from '../lib/trivia-stack.ts';
 //   ENDPOINT_RATE_LIMIT, ENDPOINT_MAX_ENVIRONMENTS, LOG_RETENTION_DAYS   endpoint and log settings
 //   WEB_ORIGIN, API_BASE_URL, EARLY_REVEAL   function environment
 //   REVISION_ID       revision label, default short git SHA
+//   CANARY_WEIGHT     percent (1-99) of home traffic for the new revision; needs a stable id below
+//   CANARY_API_STABLE_REVISION_ID, CANARY_WEB_STABLE_REVISION_ID   previous revision IDs (stack outputs)
 //   MULTI_REGION_ENDPOINT_NAME   default 'global'
 //   TRIVIA_CODE_PLACEHOLDER=1   synth without packaged code (never deploy)
 const env = process.env;
@@ -87,6 +89,14 @@ const settings: StackSettings = {
   apiCodeDir: codeDir('api'),
   webCodeDir: codeDir('web'),
   multiRegionEndpointName: env.MULTI_REGION_ENDPOINT_NAME || DEFAULT_MULTI_REGION_ENDPOINT_NAME,
+  canary:
+    env.CANARY_WEIGHT === undefined || env.CANARY_WEIGHT === ''
+      ? undefined
+      : {
+          weight: Number(env.CANARY_WEIGHT),
+          apiStableRevisionId: env.CANARY_API_STABLE_REVISION_ID ?? '',
+          webStableRevisionId: env.CANARY_WEB_STABLE_REVISION_ID ?? '',
+        },
 };
 const app = new App();
 const stackEnv = { account, region: primaryRegion };

@@ -358,6 +358,9 @@ revision. If you use the MultiRegion endpoint, republish it afterwards with
 | `LOG_RETENTION_DAYS`      | `14`          | CloudWatch Logs retention                                    |
 | `REPLICA_REGIONS`         | empty         | Extra regions for the MultiRegion endpoint                   |
 | `REVISION_ID`             | git short SHA | Label for the function revision                              |
+| `CANARY_WEIGHT`           | empty         | Percent (1-99) of API `home` traffic for the new revision    |
+| `CANARY_API_STABLE_REVISION_ID` | empty   | Service revision ID that keeps the rest of the API traffic   |
+| `CANARY_WEB_STABLE_REVISION_ID` | empty   | Same for the web function                                    |
 
 Behavior changes from the earlier CLI-based script:
 
@@ -425,6 +428,76 @@ endpoint and leaves the home endpoint unchanged. Data stays in the primary
 region, so remote requests incur cross-region latency and transfer costs. Use
 the same `REPLICA_REGIONS` on every run of `scripts/cdk.sh` and
 `scripts/deploy.sh`.
+
+### Canary on the home endpoint
+
+The `home` endpoint normally sends 100% of its traffic to the newest revision.
+The CDK `WebFunctionTraffic` class only offers `single(revisionId)`, so the
+canary uses the L1 escape hatch: `FunctionsStack.applyCanary` overrides
+`RevisionWeights` of the `AWS::Lambda::WebFunctionEndpoint` with two entries,
+the revision this deploy creates (`CANARY_WEIGHT`%) and a previous revision
+(the rest). The service accepts two weights on the default endpoint, verified
+on a deployed stack.
+
+The previous revision is a service revision ID such as `rev-abc12`, not the
+`REVISION_ID` label. Read it from the `ApiRevisionId` or `WebRevisionId` output
+of the functions stack **before** the canary deploy. A function with no stable
+ID is not split. The split function's revision resource gets `DeletionPolicy:
+Retain`, so CloudFormation does not delete a revision that still serves traffic
+(`DELETE_SKIPPED` in the stack events). The canary applies to the API by
+default; the web function is split only when `CANARY_WEB_STABLE_REVISION_ID` is
+set.
+
+```bash
+STABLE=$(aws cloudformation describe-stacks --stack-name serverlessq-functions \
+  --query "Stacks[0].Outputs[?OutputKey=='ApiRevisionId'].OutputValue" --output text)
+CANARY_WEIGHT=10 CANARY_API_STABLE_REVISION_ID="$STABLE" REVISION_ID=v2 scripts/deploy.sh
+```
+
+`scripts/canary-test.sh` runs the whole experiment, using a change of the
+`REVISION_ID` label as the new revision, so no code edit is needed:
+
+```bash
+scripts/canary-test.sh all        # baseline v1, canary v2 at CANARY_WEIGHT%, check
+scripts/canary-test.sh baseline | canary | check | promote | status
+```
+
+It needs `TRIVIA_ENV_NAME`, or `CANARY_ALLOW_DEFAULT=1` to use the default
+environment (`serverlessq`, `serverlessq-functions`), where it creates revisions
+and changes traffic weights. `CANARY_WEIGHT` (default 10), `REQUESTS` (default
+100), `V1_LABEL` and `V2_LABEL` are optional. Run `canary` once per baseline: a
+second run takes the first canary revision as the stable one, and the service
+rejects the deploy (`revisionWeights must contain unique revisionIds`). The script
+refuses to start in that case; with `deploy.sh`, make sure the deploy creates a
+new revision (new code or a new `REVISION_ID`) and that no canary is already active.
+
+**Verify.** `check` calls `/api/health` `REQUESTS` times and counts the
+`revision` field of the responses; with a 10% canary about 10 of 100 come from
+the new label. In the console, open Lambda, Web Functions, the function,
+Endpoints, `home`: *Revision routing* lists each revision with its weight. The
+web function's endpoint keeps a single revision at 100% unless split too.
+
+**Compare revisions.** The app emits CloudWatch EMF metrics in the `ServerlessQ`
+namespace with `region, FunctionName, revision` as dimensions: `RequestLatencyMs`
+(best for comparing), `AnswersSubmitted`, `PlayersJoined`, `RoundClosed`,
+`AnswerLatencyMs`, `ActiveSSEConnections` and `LeaderboardStreamsOpened`. There
+is no per-revision error metric: an HTTP failure emits none of them. Logs in
+`/aws/lambda/web/<function>` carry a `revision` field, so Logs Insights can
+group by it, for example `stats count() by revision`.
+
+**Finish.**
+- Promote: deploy again without `CANARY_*` (`scripts/canary-test.sh promote`).
+  The new revision gets 100%.
+- Roll back: there is no weight command. Deploy the previous code with its old
+  label, for example `REVISION_ID=v1 scripts/deploy.sh`, which creates a new
+  revision at 100%.
+- The retained previous revision stays after the canary, outside the endpoint.
+  It is harmless, and can be removed from the Lambda console (Web Functions,
+  the function, Revisions). `scripts/teardown.sh` with retained revisions has not
+  been verified.
+
+Limitations: no automatic rollback or progressive steps, and the multi-region
+`global` endpoint still serves one fixed revision.
 
 ## Security, cost, and sample limitations
 

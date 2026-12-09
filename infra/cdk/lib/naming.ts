@@ -36,6 +36,30 @@ export interface StackSettings {
   readonly webCodeDir: string;
   /** Name of the multi-region endpoint. Default 'global'. */
   readonly multiRegionEndpointName: string;
+  /** Canary on the home endpoints; absent means 100% of traffic goes to the new revision. */
+  readonly canary?: CanarySettings;
+}
+/**
+ * Splits home-endpoint traffic between the revision this deploy creates and a previous one.
+ * The stable ids are service revision IDs (stack outputs ApiRevisionId / WebRevisionId of the
+ * previous deploy), not the REVISION_ID label. A function with an empty id is not split.
+ */
+export interface CanarySettings {
+  /** Percent of traffic to the new revision, 1 to 99. */
+  readonly weight: number;
+  readonly apiStableRevisionId: string;
+  readonly webStableRevisionId: string;
+}
+export function validateCanary(canary: CanarySettings | undefined): void {
+  if (canary === undefined) return;
+  if (!Number.isInteger(canary.weight) || canary.weight < 1 || canary.weight > 99) {
+    throw new Error(`CANARY_WEIGHT must be an integer from 1 to 99; got ${canary.weight}.`);
+  }
+  if (canary.apiStableRevisionId === '' && canary.webStableRevisionId === '') {
+    throw new Error(
+      'CANARY_WEIGHT needs CANARY_API_STABLE_REVISION_ID and/or CANARY_WEB_STABLE_REVISION_ID.',
+    );
+  }
 }
 
 export const DEFAULT_ENDPOINT_RATE_LIMIT = 100;
