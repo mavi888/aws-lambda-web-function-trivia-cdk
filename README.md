@@ -357,6 +357,7 @@ revision. If you use the MultiRegion endpoint, republish it afterwards with
 | `ENDPOINT_MAX_ENVIRONMENTS` | `10`        | Maximum execution environments per region                    |
 | `LOG_RETENTION_DAYS`      | `14`          | CloudWatch Logs retention                                    |
 | `REPLICA_REGIONS`         | empty         | Extra regions for the MultiRegion endpoint                   |
+| `MULTI_REGION_ENDPOINT_NAME` | `global`   | Name of the MultiRegion endpoint                             |
 | `REVISION_ID`             | git short SHA | Label for the function revision                              |
 | `CANARY_WEIGHT`           | empty         | Percent (1-99) of API `home` traffic for the new revision    |
 | `CANARY_API_STABLE_REVISION_ID` | empty   | Service revision ID that keeps the rest of the API traffic   |
@@ -416,7 +417,7 @@ than the home functions. Bootstrap each replica region, set `REPLICA_REGIONS`
 to supported additional regions, and deploy the home functions first:
 
 ```bash
-REPLICA_REGIONS=us-west-2,eu-west-1 scripts/deploy.sh multi-region
+REPLICA_REGIONS=eu-west-1 scripts/deploy.sh multi-region
 ```
 
 The script reads the revision IDs that `home` serves from the functions stack
@@ -428,6 +429,14 @@ endpoint and leaves the home endpoint unchanged. Data stays in the primary
 region, so remote requests incur cross-region latency and transfer costs. Use
 the same `REPLICA_REGIONS` on every run of `scripts/cdk.sh` and
 `scripts/deploy.sh`.
+
+`REPLICA_REGIONS` must not include `PRIMARY_REGION`; the app fails at synth
+time if it does. The tables, Cognito pool, and bucket exist only in the primary
+region. Functions serving from a replica region reach them through
+`DDB_REGION` and `COGNITO_REGION`, which the functions stack sets to the
+primary region. The IAM policies use wildcard-region ARNs so that access works
+from any serving region. The `-multi` stack outputs `ApiGlobalUrl` and
+`WebGlobalUrl`, the public URLs of the `global` endpoints.
 
 ### Canary on the home endpoint
 
